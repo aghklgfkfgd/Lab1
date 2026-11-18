@@ -39,14 +39,32 @@
 
     <ul>
       <li v-for="item in history" :key="item.id">
+
         {{ item.amount }} {{ item.from }}
         →
         {{ item.result.toFixed(2) }} {{ item.to }}
+
+        <button
+                type="button"
+                @click="editConversion(item)"
+        >
+          Редагувати
+        </button>
+
+        <button
+                type="button"
+                @click="removeConversion(item.id)"
+        >
+          Видалити
+        </button>
+
       </li>
     </ul>
 
     <p>Кількість конвертацій: {{ historyCount }}</p>
-
+    <p v-if="storageError" role="alert">
+      {{ storageError }}
+    </p>
     <h3>Курси валют</h3>
 
     <p v-if="loading">

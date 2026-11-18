@@ -1,7 +1,10 @@
 // Обрав Vue 3, оскільки він підтримує реактивний стан та властивості для автоматичного обчислення
 // результату конвертації без додаткової кнопки.
 console.log('script.js підключено')
-
+// Назва, версія та назва сховища даних
+const DB_NAME = 'CurrencyConverterDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'history';
 const { createApp } = Vue;
 // Функцію renderRates() видалено.
 // Відображення курсів валют тепер виконується через директиву v-for.
@@ -143,6 +146,178 @@ const RatesList = {
     `
 };
 
+const STORAGE_KEY = 'conversionHistory';
+
+function saveToLocalStorage(items) {
+    try {
+        localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify(items)
+        );
+    } catch (error) {
+        console.error(
+            'Помилка збереження localStorage:',
+            error
+        );
+    }
+}
+
+function loadFromLocalStorage() {
+    try {
+        const data = localStorage.getItem(STORAGE_KEY);
+
+        return data ? JSON.parse(data) : [];
+
+    } catch (error) {
+        console.error(
+            'Помилка читання localStorage:',
+            error
+        );
+
+        return [];
+    }
+}
+// Відкриття бази даних
+function openDB() {
+    return new Promise((resolve, reject) => {
+
+        const request = indexedDB.open(
+            DB_NAME,
+            DB_VERSION
+        );
+
+        request.onupgradeneeded = (event) => {
+            const db = event.target.result;
+
+            if (!db.objectStoreNames.contains('history')) {
+                db.createObjectStore('history', {
+                    keyPath: 'id',
+                    autoIncrement: true
+                });
+            }
+        };
+
+        request.onsuccess = () => {
+            resolve(request.result);
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+
+    });
+}
+// Додавання нового запису
+function addItem(db, item) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            STORE_NAME,
+            'readwrite'
+        );
+
+        const store = transaction.objectStore(STORE_NAME);
+
+        const request = store.add(item);
+
+        request.onsuccess = () => {
+            resolve(request.result);
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+    });
+}
+// Редагування запису
+function updateItem(db, item) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            STORE_NAME,
+            'readwrite'
+        );
+
+        const store = transaction.objectStore(STORE_NAME);
+
+        const request = store.put(item);
+
+        request.onsuccess = () => {
+            resolve(request.result);
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+    });
+}
+// Отримання всіх записів
+function getAllItems(db) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            STORE_NAME,
+            'readonly'
+        );
+
+        const store = transaction.objectStore(STORE_NAME);
+
+        const request = store.getAll();
+
+        request.onsuccess = () => {
+            resolve(request.result);
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+    });
+}
+// Видалення запису
+function deleteItem(db, id) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            STORE_NAME,
+            'readwrite'
+        );
+
+        const store = transaction.objectStore(STORE_NAME);
+
+        const request = store.delete(id);
+
+        request.onsuccess = () => {
+            resolve();
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+    });
+}
+// Міграція з localStorage в IndexedDB
+const MIGRATION_KEY = 'indexedDBMigrationDone';
+async function migrateData(db) {
+
+    if (localStorage.getItem(MIGRATION_KEY) === 'true') {
+        return;
+    }
+
+    const existingItems = await getAllItems(db);
+
+    if (existingItems.length === 0) {
+
+        const oldItems = loadFromLocalStorage();
+
+        for (const item of oldItems) {
+
+            const { id, ...newItem } = item;
+
+            await addItem(db, newItem);
+        }
+    }
+
+    localStorage.setItem(MIGRATION_KEY, 'true');
+
+    console.log('Міграцію завершено');
+}
+
 createApp({
     components: {
         ConverterForm,
@@ -160,7 +335,9 @@ createApp({
             history: [],
             selectedRateId: null,
             loading: false,
-            error: ''
+            error: '',
+            storageError: '',
+            db: null
         };
     },
 
@@ -171,15 +348,122 @@ createApp({
     },
 
     methods: {
+        async initializeHistory() {
+            try {
+                this.db = await openDB();
+
+                await migrateData(this.db);
+
+                await this.refreshHistory();
+
+                this.storageError = '';
+
+            } catch (error) {
+                console.error('Помилка IndexedDB:', error);
+
+                this.storageError =
+                    'Не вдалося відкрити базу даних.';
+
+                this.history = loadFromLocalStorage()
+                    .sort((a, b) => b.timestamp - a.timestamp)
+                    .slice(0, 10);
+            }
+        },
         selectRate(id) {
             this.selectedRateId = id;
         },
 
-        addConversion(conversion) {
-            this.history.push({
-                ...conversion,
-                id: Date.now()
-            });
+        async addConversion(conversion) {
+            try {
+                if (!this.db) {
+                    throw new Error('База даних недоступна');
+                }
+
+                const newItem = {
+                    from: conversion.from,
+                    to: conversion.to,
+                    amount: conversion.amount,
+                    result: conversion.result,
+                    timestamp: Date.now()
+                };
+
+                await addItem(this.db, newItem);
+
+                await this.refreshHistory();
+
+            } catch (error) {
+                console.error('Помилка додавання:', error);
+
+                this.storageError =
+                    'Не вдалося зберегти конвертацію.';
+            }
+        },
+        async editConversion(item) {
+            const newAmount = Number(
+                prompt('Введіть нову суму:', item.amount)
+            );
+
+            if (!Number.isFinite(newAmount) || newAmount <= 0) {
+                alert('Введіть правильну суму!');
+                return;
+            }
+
+            const newFrom = prompt(
+                'Введіть початкову валюту (USD, EUR, UAH):',
+                item.from
+            );
+
+            const newTo = prompt(
+                'Введіть кінцеву валюту (USD, EUR, UAH):',
+                item.to
+            );
+
+            const allowedCurrencies = ['USD', 'EUR', 'UAH'];
+
+            if (
+                !allowedCurrencies.includes(newFrom) ||
+                !allowedCurrencies.includes(newTo)
+            ) {
+                alert('Неправильний код валюти!');
+                return;
+            }
+
+            const newResult =
+                newAmount * (this.rates[newTo] / this.rates[newFrom]);
+
+            const updatedItem = {
+                ...item,
+                amount: newAmount,
+                from: newFrom,
+                to: newTo,
+                result: newResult
+            };
+
+            try {
+                await updateItem(this.db, updatedItem);
+
+                await this.refreshHistory();
+
+                alert('Запис успішно відредаговано!');
+
+            } catch (error) {
+                console.error('Помилка редагування:', error);
+                alert('Не вдалося відредагувати запис.');
+            }
+        },
+
+        async removeConversion(id) {
+            await deleteItem(this.db, id);
+
+            await this.refreshHistory();
+        },
+
+        async refreshHistory() {
+            const items = await getAllItems(this.db);
+
+            items.sort((a, b) => b.timestamp - a.timestamp);
+
+            this.history = items.slice(0, 10);
         },
 
         async loadData() {
@@ -231,6 +515,7 @@ createApp({
     },
 
     mounted() {
+        this.initializeHistory();
         this.loadData();
     },
 
