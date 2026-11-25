@@ -36,7 +36,40 @@
     ></converter-form>
 
     <h3>Історія конвертацій</h3>
+    <section aria-labelledby="chart-title" class="chart-section">
+      <h3 id="chart-title">Графік історії конвертацій</h3>
 
+      <p>
+        Графік відображає результати останніх конвертацій.
+      </p>
+
+      <canvas
+              id="history-chart"
+              width="600"
+              height="260"
+              aria-label="Лінійний графік результатів останніх конвертацій"
+              role="img"
+      >
+        Ваш браузер не підтримує Canvas.
+      </canvas>
+      <div class="chart-controls">
+
+        <button
+                type="button"
+                @click="animateHistoryChart"
+        >
+          Запустити анімацію
+        </button>
+
+        <button
+                type="button"
+                @click="stopHistoryChart"
+        >
+          Зупинити анімацію
+        </button>
+
+      </div>
+    </section>
     <ul>
       <li v-for="item in history" :key="item.id">
 

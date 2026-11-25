@@ -337,7 +337,10 @@ createApp({
             loading: false,
             error: '',
             storageError: '',
-            db: null
+            db: null,
+            canvas: null,
+            ctx: null,
+            animationFrameId: null,
         };
     },
 
@@ -348,6 +351,34 @@ createApp({
     },
 
     methods: {
+        // Анімація графіка
+        animateHistoryChart() {
+            if (this.animationFrameId !== null) {
+                cancelAnimationFrame(this.animationFrameId);
+            }
+            const duration = 700;
+            const startTime = performance.now();
+            const animate = (currentTime) => {
+                const elapsed = currentTime - startTime;
+
+                const progress = Math.min(elapsed / duration, 1);
+
+                const easedProgress =
+                    1 - Math.pow(1 - progress, 3);
+
+                this.drawHistoryChart(easedProgress);
+
+                if (progress < 1) {
+                    this.animationFrameId =
+                        requestAnimationFrame(animate);
+                } else {
+                    this.animationFrameId = null;
+                }
+            };
+            this.animationFrameId =
+                requestAnimationFrame(animate);
+        },
+
         async initializeHistory() {
             try {
                 this.db = await openDB();
@@ -460,10 +491,161 @@ createApp({
 
         async refreshHistory() {
             const items = await getAllItems(this.db);
-
             items.sort((a, b) => b.timestamp - a.timestamp);
-
             this.history = items.slice(0, 10);
+            this.animateHistoryChart();
+        },
+        // Побудова графіка
+        drawHistoryChart(progress = 1) {
+            if (!this.canvas || !this.ctx) {
+                return;
+            }
+
+            const ctx = this.ctx;
+
+            const width = this.canvas.width;
+            const height = this.canvas.height;
+
+            ctx.clearRect(0, 0, width, height);
+
+            const items = this.history
+                .slice(0, 7)
+                .reverse();
+
+            if (items.length === 0) {
+                ctx.fillStyle = '#64748b';
+                ctx.font = '16px Arial';
+                ctx.textAlign = 'center';
+
+                ctx.fillText(
+                    'Історія конвертацій порожня',
+                    width / 2,
+                    height / 2
+                );
+
+                return;
+            }
+
+            const padding = 50;
+
+            const chartWidth = width - padding * 2;
+            const chartHeight = height - padding * 2;
+
+            const values = items.map(item => item.result);
+
+            const maxValue = Math.max(...values, 0);
+            const minValue = Math.min(...values, 0);
+
+            const range = maxValue - minValue || 1;
+
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1;
+
+            for (let i = 0; i <= 4; i++) {
+                const y = padding + (chartHeight / 4) * i;
+
+                ctx.beginPath();
+                ctx.moveTo(padding, y);
+                ctx.lineTo(width - padding, y);
+                ctx.stroke();
+            }
+
+            const points = items.map((item, index) => {
+                const x = items.length === 1
+                    ? width / 2
+                    : padding +
+                    (index / (items.length - 1)) * chartWidth;
+
+                const y = height - padding -
+                    ((item.result - minValue) / range) * chartHeight;
+
+                return {
+                    x,
+                    y,
+                    value: item.result,
+                    currency: item.to
+                };
+            });
+
+            ctx.beginPath();
+
+            ctx.strokeStyle = '#176b4d';
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            const visibleSegments = (points.length - 1) * progress;
+
+            points.forEach((point, index) => {
+                if (index === 0) {
+                    ctx.moveTo(point.x, point.y);
+                } else if (index <= Math.ceil(visibleSegments)) {
+                    const previous = points[index - 1];
+
+                    if (index <= Math.floor(visibleSegments)) {
+                        ctx.lineTo(point.x, point.y);
+                    } else {
+                        const partial =
+                            visibleSegments - Math.floor(visibleSegments);
+
+                        ctx.lineTo(
+                            previous.x +
+                            (point.x - previous.x) * partial,
+
+                            previous.y +
+                            (point.y - previous.y) * partial
+                        );
+                    }
+                }
+            });
+
+            ctx.stroke();
+
+            points.forEach((point, index) => {
+                const visible = index === 0 ||
+                    index <= visibleSegments;
+
+                if (!visible) return;
+
+                ctx.beginPath();
+
+                ctx.arc(
+                    point.x,
+                    point.y,
+                    5,
+                    0,
+                    Math.PI * 2
+                );
+
+                ctx.fillStyle = '#176b4d';
+                ctx.fill();
+
+                ctx.fillStyle = '#172033';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+
+                ctx.fillText(
+                    point.value.toFixed(2) + ' ' + point.currency,
+                    point.x,
+                    point.y - 12
+                );
+
+                ctx.fillStyle = '#64748b';
+
+                ctx.fillText(
+                    String(index + 1),
+                    point.x,
+                    height - 20
+                );
+            });
+        },
+        // Зупинка анімації
+        stopHistoryChart() {
+            if (this.animationFrameId !== null) {
+                cancelAnimationFrame(this.animationFrameId);
+                this.animationFrameId = null;
+            }
+            this.drawHistoryChart(1);
         },
 
         async loadData() {
@@ -515,8 +697,21 @@ createApp({
     },
 
     mounted() {
+        this.canvas = document.getElementById('history-chart');
+
+        if (this.canvas) {
+            this.ctx = this.canvas.getContext('2d');
+        }
+
         this.initializeHistory();
         this.loadData();
+    },
+
+    beforeUnmount() {
+        if (this.animationFrameId !== null) {
+            cancelAnimationFrame(this.animationFrameId);
+            this.animationFrameId = null;
+        }
     },
 
 }).mount('#app');

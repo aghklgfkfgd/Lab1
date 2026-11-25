@@ -166,3 +166,41 @@ li button {
     margin: 5px 5px 0 0;
 }
 
+.chart-section {
+    margin-top: 25px;
+}
+
+#history-chart {
+    display: block;
+    width: 100%;
+    max-width: 600px;
+    height: auto;
+
+    margin: 15px auto;
+
+    background-color: #ffffff;
+    border: 1px solid #d2dae1;
+    border-radius: 8px;
+}
+
+.chart-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+.chart-controls button {
+    flex: 1;
+    min-width: 150px;
+}
+
+@media (max-width: 600px) {
+    .chart-controls {
+        flex-direction: column;
+    }
+
+    .chart-controls button {
+        width: 100%;
+    }
+}
