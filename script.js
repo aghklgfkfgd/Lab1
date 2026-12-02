@@ -1,6 +1,10 @@
 // Обрав Vue 3, оскільки він підтримує реактивний стан та властивості для автоматичного обчислення
 // результату конвертації без додаткової кнопки.
 console.log('script.js підключено')
+const homeTemplate = document.getElementById('page-content').innerHTML;
+
+let homeApp = null;
+let homeVm = null;
 // Назва, версія та назва сховища даних
 const DB_NAME = 'CurrencyConverterDB';
 const DB_VERSION = 1;
@@ -10,7 +14,7 @@ const { createApp } = Vue;
 // Відображення курсів валют тепер виконується через директиву v-for.
 // Компонент форми конвертації
 const ConverterForm = {
-    props: ['rates'],
+    props: ['rates', 'saveConversion'],
 
     data() {
         return {
@@ -51,12 +55,15 @@ const ConverterForm = {
                 return;
             }
 
-            this.$emit('convert', {
+            const conversion = {
                 amount: this.amount,
                 from: this.fromUnit,
                 to: this.toUnit,
                 result: this.result
-            });
+            };
+
+            this.$emit('convert', conversion);
+
         }
     },
 
@@ -101,7 +108,7 @@ const ConverterForm = {
     `
 };
 const RatesList = {
-    props: ['rates', 'selectedId'],
+    props: ['rates', 'selectedId', 'saveConversion'],
 
     emits: ['select'],
 
@@ -145,6 +152,129 @@ const RatesList = {
         </ul>
     `
 };
+
+const HomePage = {
+    components: {
+        ConverterForm,
+        RatesList
+    },
+
+    props: ['parent'],
+
+    data() {
+        return {
+            amount: 100
+        };
+    },
+
+    computed: {
+        rates() {
+            return this.parent.rates;
+        },
+        history() {
+            return this.parent.history;
+        },
+        selectedRateId() {
+            return this.parent.selectedRateId;
+        },
+        loading() {
+            return this.parent.loading;
+        },
+        error() {
+            return this.parent.error;
+        },
+        storageError() {
+            return this.parent.storageError;
+        },
+        historyCount() {
+            return this.parent.historyCount;
+        }
+    },
+
+    methods: {
+        addConversion(conversion) {
+            this.parent.addConversion(conversion);
+        },
+        editConversion(item) {
+            this.parent.editConversion(item);
+        },
+        removeConversion(id) {
+            this.parent.removeConversion(id);
+        },
+        animateHistoryChart() {
+            this.parent.animateHistoryChart();
+        },
+        stopHistoryChart() {
+            this.parent.stopHistoryChart();
+        },
+        loadData() {
+            this.parent.loadData();
+        },
+        selectRate(id) {
+            this.parent.selectRate(id);
+        }
+    },
+
+    template: homeTemplate
+};
+// Таблиця маршрутів
+const routes = [
+    {
+        path: '/',
+        view: 'renderConverter'
+    },
+    {
+        path: '/history',
+        view: 'renderHistory'
+    },
+    {
+        path: '/history/:id',
+        view: 'renderHistoryDetails'
+    }
+];
+
+function matchRoute(path) {
+    for (const route of routes) {
+        const routeParts = route.path.split('/');
+        const pathParts = path.split('/');
+        if (routeParts.length !== pathParts.length) {
+            continue;
+        }
+        const params = {};
+        let matched = true;
+        for (let i = 0; i < routeParts.length; i++) {
+            if (routeParts[i].startsWith(':')) {
+                const paramName = routeParts[i].slice(1);
+                params[paramName] = pathParts[i];
+            } else if (routeParts[i] !== pathParts[i]) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) {
+            return {
+                route,
+                params
+            };
+        }
+    }
+    return null;
+}
+
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-link]');
+
+    if (!link) return;
+
+    event.preventDefault();
+
+    window.location.hash = link.getAttribute('href').substring(1);
+});
+
+// Обробка зміни маршруту
+window.addEventListener('hashchange', () => {
+    vm.renderPage();
+});
 
 const STORAGE_KEY = 'conversionHistory';
 
@@ -318,7 +448,7 @@ async function migrateData(db) {
     console.log('Міграцію завершено');
 }
 
-createApp({
+const appInstance = createApp({
     components: {
         ConverterForm,
         RatesList
@@ -341,6 +471,7 @@ createApp({
             canvas: null,
             ctx: null,
             animationFrameId: null,
+            homeHTML: '',
         };
     },
 
@@ -351,6 +482,99 @@ createApp({
     },
 
     methods: {
+        async renderPage() {
+            const path = window.location.hash.slice(1) || '/';
+            const matched = matchRoute(path);
+
+            const app = document.getElementById('page-content');
+
+            if (!matched) {
+                app.innerHTML = `
+            <h2>Сторінку не знайдено</h2>
+            <a href="#/" data-link class="back-home">Повернутися на головну</a>
+        `;
+                return;
+            }
+
+            if (matched.route.view === 'renderConverter') {
+                this.renderConverter();
+                return;
+            }
+
+            if (matched.route.view === 'renderHistory') {
+                if (!this.db) {
+                    app.innerHTML = '<p>База даних ще завантажується.</p>';
+                    return;
+                }
+
+                if (homeApp) {
+                    homeApp.unmount();
+                    homeApp = null;
+                }
+
+                const items = await getAllItems(this.db);
+
+                app.innerHTML = `
+            <h2>Історія конвертацій</h2>
+            <ul>
+                ${items.map(item => `
+                    <li>
+                        ${item.amount} ${item.from} →
+                        ${item.result.toFixed(2)} ${item.to}
+                        <a href="#/history/${item.id}" data-link class="back-home">
+                            Детальніше
+                        </a>
+                    </li>
+                `).join('')}
+            </ul>
+            <a href="#/" data-link class="back-home">Повернутися на головну</a>
+        `;
+                return;
+            }
+
+            if (matched.route.view === 'renderHistoryDetails') {
+                if (homeApp) {
+                    homeApp.unmount();
+                    homeApp = null;
+                }
+
+                if (!this.db) {
+                    app.innerHTML = '<p>База даних ще завантажується.</p>';
+                    return;
+                }
+
+                await this.showHistoryDetails(matched.params.id);
+            }
+        },
+
+        renderConverter() {
+            const container = document.getElementById('page-content');
+
+            if (homeApp) {
+                homeApp.unmount();
+                homeApp = null;
+            }
+
+            container.innerHTML = homeTemplate;
+
+            homeApp = createApp(HomePage, {
+                parent: this
+            });
+
+            homeVm = homeApp.mount(container);
+
+            this.canvas = container.querySelector('#history-chart');
+
+            this.ctx = this.canvas
+                ? this.canvas.getContext('2d')
+                : null;
+
+            this.refreshHistory();
+        },
+
+
+
+
         // Анімація графіка
         animateHistoryChart() {
             if (this.animationFrameId !== null) {
@@ -388,6 +612,8 @@ createApp({
                 await this.refreshHistory();
 
                 this.storageError = '';
+
+                this.renderPage();
 
             } catch (error) {
                 console.error('Помилка IndexedDB:', error);
@@ -428,6 +654,30 @@ createApp({
                 this.storageError =
                     'Не вдалося зберегти конвертацію.';
             }
+        },
+        async showHistoryDetails(id) {
+            const items = await getAllItems(this.db);
+
+            const item = items.find(
+                record => record.id === Number(id)
+            );
+
+            const app = document.getElementById('page-content');
+
+            if (!item) {
+                app.innerHTML = '<h2>Операцію не знайдено</h2>';
+                return;
+            }
+
+            app.innerHTML = `
+        <h2>Деталі конвертації</h2>
+        <p>Звідки: ${item.from}</p>
+        <p>Куди: ${item.to}</p>
+        <p>Сума: ${item.amount}</p>
+        <p>Результат: ${item.result.toFixed(2)}</p>
+        <p>Дата: ${new Date(item.timestamp).toLocaleString()}</p>
+        <a href="#/history" data-link class="back-home">Назад до історії</a>
+    `;
         },
         async editConversion(item) {
             const newAmount = Number(
@@ -697,6 +947,8 @@ createApp({
     },
 
     mounted() {
+        this.homeHTML = document.getElementById('app').innerHTML;
+
         this.canvas = document.getElementById('history-chart');
 
         if (this.canvas) {
@@ -714,5 +966,9 @@ createApp({
         }
     },
 
-}).mount('#app');
+});
+
+const vm = appInstance.mount('#app');
+
+vm.renderPage();
 
