@@ -903,47 +903,30 @@ const appInstance = createApp({
             this.error = '';
 
             try {
-                const urls = [
-                    'https://api.frankfurter.dev/v2/rate/usd/uah',
-                    'https://api.frankfurter.dev/v2/rate/eur/uah'
-                ];
+                const response = await fetch('/api/rates');
 
-                const responses = await Promise.all(
-                    urls.map(url => fetch(url))
-                );
-
-                for (const response of responses) {
-                    if (response.status === 422) {
-                        throw new Error('Перевірте код валюти');
-                    }
-
-                    if (!response.ok) {
-                        throw new Error(
-                            'Помилка HTTP: ' + response.status
-                        );
-                    }
+                if (!response.ok) {
+                    throw new Error('Помилка отримання курсів');
                 }
 
-                const data = await Promise.all(
-                    responses.map(response => response.json())
-                );
+                const data = await response.json();
 
                 this.rates = {
-                    USD: 1,
-                    UAH: data[0].rate,
-                    EUR: data[0].rate / data[1].rate
+                    USD: data.USD,
+                    EUR: data.EUR,
+                    UAH: data.UAH
                 };
 
             } catch (error) {
                 console.error('Помилка завантаження:', error);
 
-                this.error = error.message === 'Перевірте код валюти'
-                    ? 'Перевірте код валюти.'
-                    : 'Не вдалося завантажити курси валют.';
+                this.error =
+                    'Не вдалося завантажити курси валют.';
             } finally {
                 this.loading = false;
             }
         }
+
     },
 
     mounted() {
