@@ -500,10 +500,10 @@ const appInstance = createApp({
                 this.renderConverter();
                 return;
             }
-
+            // Тепер використовує textContent
             if (matched.route.view === 'renderHistory') {
                 if (!this.db) {
-                    app.innerHTML = '<p>База даних ще завантажується.</p>';
+                    app.textContent = 'База даних ще завантажується.';
                     return;
                 }
 
@@ -514,21 +514,47 @@ const appInstance = createApp({
 
                 const items = await getAllItems(this.db);
 
-                app.innerHTML = `
-            <h2>Історія конвертацій</h2>
-            <ul>
-                ${items.map(item => `
-                    <li>
-                        ${item.amount} ${item.from} →
-                        ${item.result.toFixed(2)} ${item.to}
-                        <a href="#/history/${item.id}" data-link class="back-home">
-                            Детальніше
-                        </a>
-                    </li>
-                `).join('')}
-            </ul>
-            <a href="#/" data-link class="back-home">Повернутися на головну</a>
-        `;
+                app.replaceChildren();
+
+                const heading = document.createElement('h2');
+                heading.textContent = 'Історія конвертацій';
+                app.appendChild(heading);
+
+                const list = document.createElement('ul');
+
+                items.forEach(item => {
+                    const li = document.createElement('li');
+
+                    const conversionText = document.createElement('span');
+
+                    conversionText.textContent =
+                        `${item.amount} ${item.from} → ` +
+                        `${Number(item.result).toFixed(2)} ${item.to} `;
+
+                    li.appendChild(conversionText);
+
+                    const link = document.createElement('a');
+
+                    link.href = `#/history/${Number(item.id)}`;
+                    link.dataset.link = '';
+                    link.className = 'back-home';
+                    link.textContent = 'Детальніше';
+
+                    li.appendChild(link);
+                    list.appendChild(li);
+                });
+
+                app.appendChild(list);
+
+                const backLink = document.createElement('a');
+
+                backLink.href = '#/';
+                backLink.dataset.link = '';
+                backLink.className = 'back-home';
+                backLink.textContent = 'Повернутися на головну';
+
+                app.appendChild(backLink);
+
                 return;
             }
 
@@ -655,29 +681,38 @@ const appInstance = createApp({
                     'Не вдалося зберегти конвертацію.';
             }
         },
+        // Тепер використовує textContent
         async showHistoryDetails(id) {
             const items = await getAllItems(this.db);
-
             const item = items.find(
                 record => record.id === Number(id)
             );
-
             const app = document.getElementById('page-content');
-
+            app.replaceChildren();
             if (!item) {
-                app.innerHTML = '<h2>Операцію не знайдено</h2>';
+                const heading = document.createElement('h2');
+                heading.textContent = 'Операцію не знайдено';
+                app.appendChild(heading);
                 return;
             }
-
-            app.innerHTML = `
-        <h2>Деталі конвертації</h2>
-        <p>Звідки: ${item.from}</p>
-        <p>Куди: ${item.to}</p>
-        <p>Сума: ${item.amount}</p>
-        <p>Результат: ${item.result.toFixed(2)}</p>
-        <p>Дата: ${new Date(item.timestamp).toLocaleString()}</p>
-        <a href="#/history" data-link class="back-home">Назад до історії</a>
-    `;
+            const heading = document.createElement('h2');
+            heading.textContent = 'Деталі конвертації';
+            const from = document.createElement('p');
+            from.textContent = `Звідки: ${item.from}`;
+            const to = document.createElement('p');
+            to.textContent = `Куди: ${item.to}`;
+            const amount = document.createElement('p');
+            amount.textContent = `Сума: ${item.amount}`;
+            const result = document.createElement('p');
+            result.textContent = `Результат: ${Number(item.result).toFixed(2)}`;
+            const date = document.createElement('p');
+            date.textContent = `Дата: ${new Date(item.timestamp).toLocaleString()}`;
+            const backLink = document.createElement('a');
+            backLink.href = '#/history';
+            backLink.dataset.link = '';
+            backLink.className = 'back-home';
+            backLink.textContent = 'Назад до історії';
+            app.append(heading, from, to, amount, result, date, backLink);
         },
         async editConversion(item) {
             const newAmount = Number(
